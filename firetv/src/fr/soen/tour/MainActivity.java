@@ -69,10 +69,6 @@ public class MainActivity extends Activity {
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
         int bit = keyBit(e.getKeyCode());
         if (bit < 0 && (e.getSource() & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD) bit = 6;
-        if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0 && toasts < 6) {   // contrôle : ce que reçoit Android
-            toasts++;
-            Toast.makeText(this, "Touche : " + KeyEvent.keyCodeToString(e.getKeyCode()).replace("KEYCODE_", "") + (bit < 0 ? " (ignorée)" : ""), Toast.LENGTH_SHORT).show();
-        }
         if (bit < 0) return super.dispatchKeyEvent(e);
         if (e.getAction() == KeyEvent.ACTION_DOWN) set(bit, true);
         else if (e.getAction() == KeyEvent.ACTION_UP) set(bit, false);

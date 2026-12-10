@@ -12,5 +12,5 @@ public class SoenBridge implements Runnable {
     @JavascriptInterface public int state2() { int r = (act.keys | act.latched) & 0xFFF; act.latched = 0; return r | ((act.presses & 0x7FFFF) << 12); }
     @JavascriptInterface public int presses() { return act.presses; }
     @JavascriptInterface public void seen() { if (!act.jsSeen) { act.jsSeen = true; act.runOnUiThread(this); } }
-    public void run() { Toast.makeText(act, "Le jeu reçoit la manette !", Toast.LENGTH_SHORT).show(); }
+    public void run() { }   // (le message de contrôle « Le jeu reçoit la manette ! » est retiré)
 }

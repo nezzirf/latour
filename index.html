@@ -326,9 +326,9 @@ const DAILY_FLOORS = 12, RUN_SECONDS = 30 * 60, VARIANTS = 20;
 const GRAV = 1900, MOVE = 270, JUMP = 640, JUMP2 = 580, MAXFALL = 900, SPRING = 1000;
 const PW = 28, PH = 40;
 const STEP = 1 / 120;
-const SAVE_KEY = 'chronoTower.daily.v2', VERSION = 'v78';
+const SAVE_KEY = 'chronoTower.daily.v2', VERSION = 'v79';
 /* [MODE TEST] Passe à false (ou supprime les blocs marqués [MODE TEST]) quand tout est réglé. */
-const TEST_MODE = true;
+const TEST_MODE = false;   // mode test retiré (jeu terminé) : passer à true pour retrouver les outils de test
 
 /* ---------- Mode télé léger ----------
    Les navigateurs des télés sont peu puissants : le héros et le chien sont « photographiés » une seule fois en 3D
@@ -2002,6 +2002,7 @@ document.addEventListener('click', e => {
   const b = e.target.closest('[data-act]'); if (!b) return;
   ac();
   const a = b.dataset.act;
+  if (!TEST_MODE && ['test', 'diag', 'shopTest', 'balTest', 'testGo', 'testTheme', 'testVar', 'testReset', 'trophyTest'].includes(a)) return;   // outils de test désactivés
   if (a === 'play') { const s = loadSave(); if (canResume(s)) startRun(true, 0, null, resumeInfo(s)); else if (s) showClosed(s); else startRun(true); }
   else if (a === 'train') { state = 'title'; $('hud').classList.add('off'); showScreen('trainPick'); }
   else if (a === 'trainGo') startRun(false, +b.dataset.i);
