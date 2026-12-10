@@ -275,7 +275,8 @@
         <div class="flex-1 text-left">
           <div class="font-black text-lg">⚡ Bonus de la balade <span class="text-sm text-indigo-200">— une fois débloqués, ils apparaissent parfois sur le chemin</span></div>
           <div id="shopPow" class="grid grid-cols-5 gap-2 mt-1"></div>
-          <div class="font-black text-lg mt-2">🎀 Déguisements <span class="text-sm text-indigo-200">— un chapeau, un habit et une traînée en même temps</span></div>
+          <div class="flex items-center gap-2 mt-2"><button data-act="shopTab" data-i="dog" id="tabDog" class="btn text-slate-900 text-base px-3 py-0">🎀 Taya</button><button data-act="shopTab" data-i="hero" id="tabHero" class="btn text-slate-900 text-base px-3 py-0">👕 Soën</button>
+            <span id="shopHint" class="text-sm font-bold text-indigo-200"></span></div>
           <div id="shopDeco" class="grid grid-cols-3 gap-2 mt-1"></div>
         </div>
       </div>
@@ -325,7 +326,7 @@ const DAILY_FLOORS = 12, RUN_SECONDS = 30 * 60, VARIANTS = 20;
 const GRAV = 1900, MOVE = 270, JUMP = 640, JUMP2 = 580, MAXFALL = 900, SPRING = 1000;
 const PW = 28, PH = 40;
 const STEP = 1 / 120;
-const SAVE_KEY = 'chronoTower.daily.v2', VERSION = 'v76';
+const SAVE_KEY = 'chronoTower.daily.v2', VERSION = 'v77';
 /* [MODE TEST] Passe à false (ou supprime les blocs marqués [MODE TEST]) quand tout est réglé. */
 const TEST_MODE = true;
 
@@ -2032,6 +2033,8 @@ document.addEventListener('click', e => {
   else if (a === 'shopBack') closeShop();
   else if (a === 'buyP') buyPower(b.dataset.id);
   else if (a === 'buyD') buyDeco(b.dataset.id);
+  else if (a === 'buyO') buyOutfit(b.dataset.id);
+  else if (a === 'shopTab') { shopTab = b.dataset.i; $('shopMsg').textContent = ''; renderShop(); }
   else if (a === 'shopTest') { const bk = loadBank(); bk.bones += 500; saveBank(bk); renderShop(); }   // [MODE TEST]
   else if (a === 'balTest') startBalade(3, 'test');   // [MODE TEST]
   else if (a === 'balade') {   // la grande balade : une seule fois par jour, après avoir sauvé le chien
@@ -3031,7 +3034,9 @@ function initHero3D() {
       const R = Math.max(sz.x, sz.y, sz.z), cam = new THREE.PerspectiveCamera(26, 1, R * .01, R * 100);
       cam.position.set(R * 2.6, sz.y * .5, 0); cam.lookAt(0, sz.y * .5, 0); cam.updateMatrixWorld();   // vue de face ; le pivot tourne vers la gauche / la droite
       const foot = new THREE.Vector3(0, 0, 0).project(cam), head = new THREE.Vector3(0, sz.y, 0).project(cam);
-      Object.assign(Hero3D, { ready: true, canvas: r.domElement, r, scene, cam, pivot, uSwing, footFrac: (1 - foot.y) / 2, hFrac: (head.y - foot.y) / 2 });
+      let mesh = null; model.traverse(o => { if (o.isMesh && !mesh) mesh = o; });
+      Object.assign(Hero3D, { ready: true, canvas: r.domElement, r, scene, cam, pivot, uSwing, footFrac: (1 - foot.y) / 2, hFrac: (head.y - foot.y) / 2, mesh, tex0: mesh && mesh.material.map, outfit: '' });
+      applyHeroOutfit();
     }, () => { Hero3D.loading = false; });
   } catch (e) { Hero3D.loading = false; }
 }
@@ -3052,6 +3057,157 @@ function drawHero(c, x, y, h, dir, mode, sx, sy) {
   c.translate(x, y - bob); c.rotate(tilt); c.scale(sx || 1, sy || 1);
   c.drawImage(img, -size / 2, -size * H.footFrac, size, size);
   c.restore();
+}
+/* Tenues de Soën. Sa texture est un patchwork automatique : on retrouve d'abord, pour chaque point de l'image, l'endroit exact du corps qu'il habille
+   (carte du corps), puis on repeint partie par partie en gardant les plis et les ombres. Les motifs sont posés directement sur le corps en 3D. */
+function heroBodyMap(mesh, S) {
+  const g = mesh.geometry, pa = g.attributes.position, ua = g.attributes.uv, na = g.attributes.normal, n = pa.count;
+  const P = new Float32Array(n * 3), U = new Float32Array(n * 2), N = new Float32Array(n * 3), I = g.index ? Array.from({ length: g.index.count }, (_, i) => g.index.getX(i)) : Array.from({ length: n }, (_, i) => i);
+  for (let i = 0; i < n; i++) { P[i * 3] = pa.getX(i); P[i * 3 + 1] = pa.getY(i); P[i * 3 + 2] = pa.getZ(i); U[i * 2] = ua.getX(i); U[i * 2 + 1] = ua.getY(i); N[i * 3] = na.getX(i); N[i * 3 + 1] = na.getY(i); N[i * 3 + 2] = na.getZ(i); }
+  const pos = new Float32Array(S * S * 3), nrm = new Float32Array(S * S * 3), has = new Uint8Array(S * S);
+  for (let t = 0; t < I.length; t += 3) {
+    const a = I[t], b = I[t + 1], c = I[t + 2];
+    const ax = U[a * 2] * S, ay = U[a * 2 + 1] * S, bx = U[b * 2] * S, by = U[b * 2 + 1] * S, cx = U[c * 2] * S, cy = U[c * 2 + 1] * S;
+    const x0 = Math.max(0, Math.floor(Math.min(ax, bx, cx) - 1)), x1 = Math.min(S - 1, Math.ceil(Math.max(ax, bx, cx) + 1)), y0 = Math.max(0, Math.floor(Math.min(ay, by, cy) - 1)), y1 = Math.min(S - 1, Math.ceil(Math.max(ay, by, cy) + 1));
+    const den = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy); if (Math.abs(den) < 1e-12) continue;
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const px = x + .5, py = y + .5; let w0 = ((by - cy) * (px - cx) + (cx - bx) * (py - cy)) / den, w1 = ((cy - ay) * (px - cx) + (ax - cx) * (py - cy)) / den, w2 = 1 - w0 - w1;
+      const e = -.6 / Math.max(1, Math.abs(den) ** .5);   // un peu de marge sur les bords des îlots
+      if (w0 < e || w1 < e || w2 < e) continue;
+      const k = y * S + x; if (has[k] === 2) continue;
+      const inside = w0 >= 0 && w1 >= 0 && w2 >= 0; if (has[k] === 1 && !inside) continue;
+      has[k] = inside ? 2 : 1;
+      for (let j = 0; j < 3; j++) { pos[k * 3 + j] = w0 * P[a * 3 + j] + w1 * P[b * 3 + j] + w2 * P[c * 3 + j]; nrm[k * 3 + j] = w0 * N[a * 3 + j] + w1 * N[b * 3 + j] + w2 * N[c * 3 + j]; }
+    }
+  }
+  return { pos, nrm, has, S };
+}
+// classe chaque point du héros : 0 garder (peau, visage, mains, montre), 1 casquette, 2 visière, 3 torse, 4 manches, 5 ceinture, 6 pantalon, 7 chaussures, 8 semelles
+function heroPart(r, g, b, x, y, z) {
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), v = mx / 255, s = mx ? (mx - mn) / mx : 0; let h = 0;
+  if (mx !== mn) { if (mx === r) h = ((g - b) / (mx - mn)) % 6; else if (mx === g) h = (b - r) / (mx - mn) + 2; else h = (r - g) / (mx - mn) + 4; h *= 60; if (h < 0) h += 360; }
+  const skin = h >= 5 && h <= 38 && s > .3 && v > .25, az = Math.abs(z), arm = az > .112;
+  if (y > .355) return skin ? 0 : (x > .07 && y < .43 ? 2 : 1);   // casquette (et sa visière devant)
+  if (y > .245) return y < .3 && !skin && h > 175 && h < 235 && v > .45 && !(x > .07 && y > .27) ? 3 : 0;   // visage, cou, lunettes (le col du tee-shirt est repeint)
+  if (arm && y > -.19) return y > .07 && !skin ? 4 : skin || y > -.06 ? 0 : 6;   // manches ; avant-bras, mains, montre : on garde (le reste : côté du pantalon)
+  if (y > -.055) return 3;                                        // torse (le dessin orange compris)
+  if (y > -.095) return 5;                                        // ceinture
+  if (y > -.435) return 6;                                        // pantalon
+  return y < -.474 ? 8 : 7;                                       // chaussures, semelles
+}
+const HERO_OUTFITS = (() => {
+  const sm = (a, b, t) => { t = Math.max(0, Math.min(1, (t - a) / (b - a))); return t * t * (3 - 2 * t); };
+  const mix = (c1, c2, t) => [c1[0] + (c2[0] - c1[0]) * t, c1[1] + (c2[1] - c1[1]) * t, c1[2] + (c2[2] - c1[2]) * t];
+  const hex = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+  const AA = .0045;   // adoucissement des bords des motifs (environ un texel)
+  const disc = (u, v, r) => 1 - sm(r - AA, r + AA, Math.hypot(u, v));
+  const star = (u, v, r) => {   // étoile à 5 branches (pointe en haut), bords adoucis
+    const pts = []; for (let i = 0; i < 10; i++) { const a = Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * .42 : r; pts.push([Math.cos(a) * rr, Math.sin(a) * rr]); }
+    let inside = false, dm = 1e9;
+    for (let i = 0, j = 9; i < 10; j = i++) { const [xi, yi] = pts[i], [xj, yj] = pts[j];
+      if ((yi > v) !== (yj > v) && u < (xj - xi) * (v - yi) / (yj - yi) + xi) inside = !inside;
+      const ex = xj - xi, ey = yj - yi, t = Math.max(0, Math.min(1, ((u - xi) * ex + (v - yi) * ey) / (ex * ex + ey * ey))); dm = Math.min(dm, Math.hypot(u - xi - t * ex, v - yi - t * ey)); }
+    const sd = inside ? -dm : dm; return 1 - sm(-AA, AA, sd);
+  };
+  const band = (y, y0, y1) => sm(y0 - AA, y0 + AA, y) * (1 - sm(y1 - AA, y1 + AA, y));
+  const front = x => x > .02, back = x => x < -.02;
+  let digits = null;
+  const glyphMask = (txt, u, v, w, h) => {   // texte (numéro dans le dos) : masque lu dans un petit dessin
+    if (!digits) digits = {};
+    if (!digits[txt]) { const c = gCanvas(128, 128), g = c.getContext('2d'); g.fillStyle = '#fff'; g.font = '900 104px Arial Black, Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(txt, 64, 70); digits[txt] = g.getImageData(0, 0, 128, 128).data; }
+    const px = Math.floor((u / w + .5) * 128), py = Math.floor((.5 - v / h) * 128); if (px < 0 || py < 0 || px > 127 || py > 127) return 0; return digits[txt][(py * 128 + px) * 4] / 255;
+  };
+  // p : 1 casquette, 2 visière, 3 torse, 4 manches, 5 ceinture, 6 pantalon, 7 chaussures, 8 semelles
+  return [
+    { id: 'hero', icon: '🦸', name: 'Super-héros', price: 1500, paint(p, x, y, z, nx, ny, nz, info) {
+      const R = hex('#dc2626'), B = hex('#1d4ed8'), G = hex('#facc15');
+      if (p === 3 || p === 4) { let c = R; if (p === 3 && front(x)) { const e = disc(z, y - .105, .052), s = star(z, y - .105, .04); c = mix(mix(c, G, e), R, s); } return c; }
+      if (p === 5) return G; if (p === 6) return B; if (p === 7) return R; if (p === 8) return hex('#fef3c7');
+      if (p === 1) { let c = B; if (x > .06) { const s = star(z, y - .425, .028); c = mix(c, G, s); } return c; } if (p === 2) return B; } },
+    { id: 'foot', icon: '⚽', name: 'Footballeur', price: 1500, paint(p, x, y, z, nx, ny, nz, info) {
+      const B = hex('#2563eb'), W = hex('#f8fafc'), Y = hex('#a3e635');
+      if (p === 3) { let c = B; if (back(x)) c = mix(c, W, glyphMask('10', z, y - .1, .15, .15)); if (front(x)) c = mix(c, W, disc(z + .045, y - .16, .016)); return c; }
+      if (p === 4) return mix(B, W, band(y, .085, .1));
+      if (p === 5) return W; if (p === 6) { const o = info.legOut(y); return mix(W, B, sm(o - .022, o - .016, Math.abs(z)) * (1 - sm(.03, .04, Math.abs(x)))); } if (p === 7) return Y; if (p === 8) return W;   // bande bleue sur le côté de chaque jambe
+      if (p === 1) return B; if (p === 2) return W; } },
+    { id: 'fire', icon: '🚒', name: 'Pompier', price: 2000, paint(p, x, y, z, nx, ny, nz, info) {
+      const N = hex('#1e293b'), Y = hex('#facc15'), S = hex('#cbd5e1');
+      const refl = c => mix(mix(c, Y, band(y, .005, .03) + band(y, .12, .145)), S, band(y, .0135, .0215) + band(y, .1285, .1365));
+      if (p === 3) return refl(N); if (p === 4) return mix(N, Y, band(y, .09, .115));
+      if (p === 5) return hex('#111827'); if (p === 6) { const c = mix(N, Y, band(y, -.36, -.335)); return mix(c, S, band(y, -.3515, -.3435)); } if (p === 7) return hex('#111111'); if (p === 8) return hex('#374151');
+      if (p === 1) return hex('#dc2626'); if (p === 2) return hex('#b91c1c'); } },
+    { id: 'pirate', icon: '🏴‍☠️', name: 'Pirate', price: 2000, paint(p, x, y, z, nx, ny, nz, info) {
+      const W = hex('#f8fafc'), N = hex('#1e3a8a'), K = hex('#18181b');
+      if (p === 3 || p === 4) { const t = ((y + 1) / .036) % 1; return mix(W, N, sm(.45, .5, t) * (1 - sm(.95, 1, t))); }
+      if (p === 5) return hex('#dc2626'); if (p === 6) return hex('#3f2a1d'); if (p === 7) return hex('#5b3a1e'); if (p === 8) return hex('#2b1a0e');
+      if (p === 1) { let c = K; if (x > .06) { const u = z, v = y - .43; const sk = disc(u, v, .019) + disc(u, v + .016, .011); c = mix(c, W, Math.min(1, sk)); c = mix(c, K, disc(u - .007, v + .002, .005) + disc(u + .007, v + .002, .005)); } return c; } if (p === 2) return K; } },
+    { id: 'ninja', icon: '🥋', name: 'Ninja', price: 2500, paint(p, x, y, z, nx, ny, nz, info) {
+      const K = hex('#1f2937'), D = hex('#111827'), R = hex('#dc2626');
+      if (p === 3) { const dd = Math.abs(z - (y - .1) * .9); return mix(K, hex('#7f1d1d'), 1 - sm(.012 - AA, .012 + AA, dd)); }   // sangle en travers
+      if (p === 4) return K; if (p === 5) return R; if (p === 6) return D; if (p === 7) return hex('#0b0f19'); if (p === 8) return hex('#1f2937');
+      if (p === 1) return mix(K, R, band(y, .37, .395)); if (p === 2) return K; } },
+    { id: 'astro', icon: '🚀', name: 'Astronaute', price: 3000, paint(p, x, y, z, nx, ny, nz, info) {
+      const W = hex('#f1f5f9'), O = hex('#f97316'), B = hex('#1d4ed8'), G = hex('#94a3b8');
+      if (p === 3) { let c = W; if (front(x)) { const fx = z + .042, fy = y - .15; const inF = (Math.abs(fx) < .03 && Math.abs(fy) < .019) ? 1 : 0; c = mix(c, B, inF); c = mix(c, hex('#ef4444'), inF * (fx > .01 ? 1 : 0)); c = mix(c, W, inF * (Math.abs(fx) <= .01 ? 1 : 0)); c = mix(c, B, disc(z - .045, y - .15, .026)); c = mix(c, W, star(z - .045, y - .15, .015)); } return c; }
+      if (p === 4) return mix(W, O, band(y, .1, .12)); if (p === 5) return G;
+      if (p === 6) return mix(W, G, front(x) ? band(y, -.3, -.24) : 0); if (p === 7) return G; if (p === 8) return hex('#475569');
+      if (p === 1) return mix(W, B, band(y, .365, .385)); if (p === 2) return W; } },
+    { id: 'knight', icon: '🛡️', name: 'Chevalier', price: 3500, paint(p, x, y, z, nx, ny, nz, info) {
+      const S = hex('#cbd5e1'), R = hex('#b91c1c'), G = hex('#facc15');
+      const mail = (yy, zz) => { const t = Math.sin(yy * 520) * Math.sin(zz * 520 + yy * 260); return mix(S, hex('#94a3b8'), .5 + .5 * t); };
+      if (p === 3) { const tab = Math.abs(z) < .075 ? 1 : 0; let c = mix(mail(y, z), R, tab); const cr = (Math.abs(z) < .009 && Math.abs(y - .1) < .055) || (Math.abs(y - .12) < .009 && Math.abs(z) < .04) ? 1 : 0; return mix(c, G, cr * tab); }
+      if (p === 4) return mail(y, x); if (p === 5) return hex('#78350f'); if (p === 6) return hex('#6b7280'); if (p === 7) return hex('#4b5563'); if (p === 8) return hex('#1f2937');
+      if (p === 1) return S; if (p === 2) return hex('#94a3b8'); } },
+    { id: 'gold', icon: '👑', name: 'Tenue en or', price: 5000, paint(p, x, y, z, nx, ny, nz, info) {
+      const G = hex('#fbbf24'), D = hex('#b45309'), L = hex('#fef3c7');
+      if (p === 3 || p === 4) return mix(G, L, sm(.6, 1, Math.sin((y * 3 + z * 2) * 40) * .5 + .5) * .35);
+      if (p === 5) return D; if (p === 6) return mix(G, D, .25); if (p === 7) return D; if (p === 8) return hex('#78350f');
+      if (p === 1) { let c = G; if (x > .06) c = mix(c, hex('#ef4444'), disc(z, y - .425, .014)); return c; } if (p === 2) return D; } },
+  ];
+})();
+function heroPaintTexture(img, bm, outfit) {   // nouvelle texture du héros pour une tenue
+  const S = bm.S, c = gCanvas(S, S); const g = c.getContext('2d'); g.drawImage(img, 0, 0);
+  if (!outfit) return c;
+  const src = g.getImageData(0, 0, S, S), d = src.data, out = new Uint8ClampedArray(d), part = new Uint8Array(S * S), lum = new Float32Array(S * S);
+  const sums = new Float64Array(9), cnt = new Float64Array(9);
+  for (let k = 0; k < S * S; k++) { if (!bm.has[k]) continue; const i = k * 4, p = heroPart(d[i], d[i + 1], d[i + 2], bm.pos[k * 3], bm.pos[k * 3 + 1], bm.pos[k * 3 + 2]); part[k] = p;
+    const L = (.299 * d[i] + .587 * d[i + 1] + .114 * d[i + 2]) / 255; lum[k] = L; sums[p] += L; cnt[p]++; }
+  const lo = new Float32Array(60);   // bord extérieur des jambes, par tranche de hauteur
+  for (let k = 0; k < S * S; k++) if (part[k] === 6) { const b = Math.max(0, Math.min(59, Math.floor((bm.pos[k * 3 + 1] + .5) * 60))); lo[b] = Math.max(lo[b], Math.abs(bm.pos[k * 3 + 2])); }
+  const info = { legOut: y => { const b = Math.max(0, Math.min(59, Math.floor((y + .5) * 60))); return lo[b] || .1; } };
+  const keep = [1, .35, .5, .7, .7, .5, .8, .6, .5];   // part du relief d'origine gardée (casquette : son camouflage est presque effacé)
+  for (let k = 0; k < S * S; k++) { const p = part[k]; if (!p) continue; const i = k * 4, x = bm.pos[k * 3], y = bm.pos[k * 3 + 1], z = bm.pos[k * 3 + 2];
+    const col = outfit.paint(p, x, y, z, bm.nrm[k * 3], bm.nrm[k * 3 + 1], bm.nrm[k * 3 + 2], info); if (!col) continue;
+    const mean = sums[p] / cnt[p]; let r = lum[k] / mean;
+    if (p === 3 && x > .02 && y > -.01 && y < .23 && Math.abs(z) < .085) r = 1 + (r - 1) * .25;   // le dessin du tee-shirt d'origine disparaît
+    const sh = Math.max(.55, Math.min(1.25, 1 + (r - 1) * keep[p]));
+    out[i] = col[0] * sh; out[i + 1] = col[1] * sh; out[i + 2] = col[2] * sh;
+  }
+  // on déborde un peu autour des morceaux, pour éviter des liserés aux coutures
+  const done = new Uint8Array(S * S); for (let k = 0; k < S * S; k++) done[k] = part[k] ? 1 : 0;
+  for (let it = 0; it < 3; it++) { const nd = done.slice(); for (let y = 1; y < S - 1; y++) for (let x = 1; x < S - 1; x++) { const k = y * S + x; if (done[k] || bm.has[k]) continue;
+    for (const o of [-1, 1, -S, S]) if (done[k + o]) { const a = (k + o) * 4, i = k * 4; out[i] = out[a]; out[i + 1] = out[a + 1]; out[i + 2] = out[a + 2]; nd[k] = 1; break; } } done.set(nd); }
+  g.putImageData(new ImageData(out, S, S), 0, 0); return c;
+}
+function applyHeroOutfit() {   // met la tenue choisie dans la boutique (ou la tenue d'origine)
+  const H = Hero3D; if (!H.ready || !H.mesh) return;
+  const id = loadBank().eq.hero || '', o = HERO_OUTFITS.find(q => q.id === id) || null;
+  if (H.outfit === id) return; H.outfit = id;
+  try {
+    if (!o) { H.mesh.material.map = H.tex0; }
+    else {
+      H.bm = H.bm || heroBodyMap(H.mesh, H.tex0.image.width || 512);
+      const t = new THREE.CanvasTexture(heroPaintTexture(H.tex0.image, H.bm, o)); t.flipY = false; t.encoding = H.tex0.encoding; t.anisotropy = H.tex0.anisotropy;
+      if (H.texO) H.texO.dispose(); H.texO = t; H.mesh.material.map = t;
+    }
+    H.mesh.material.needsUpdate = true;
+  } catch (e) { H.mesh.material.map = H.tex0; H.mesh.material.needsUpdate = true; }
+  H.frames = null;   // mode léger : les images du héros seront refaites avec la tenue
+}
+function drawHeroSpin(c, w, h) {   // boutique : Soën tourne sur lui-même pour montrer sa tenue
+  const H = Hero3D; if (!H.ready) return false;
+  H.uSwing.value = 0; H.pivot.rotation.set(0, performance.now() / 1000 * 1.3, 0); H.r.render(H.scene, H.cam);
+  const size = h * .9 / H.hFrac; c.drawImage(H.canvas, w / 2 - size / 2, h - 8 - size * H.footFrac, size, size); return true;
 }
 /* Mode télé léger : on prépare une fois pour toutes les images des animations */
 const BAKE_N = 12;
@@ -3764,8 +3920,12 @@ function closeShop() {
   if (f.screen === 'closed') { const s = loadSave(); if (s) { showClosed(s); return; } }
   showScreen(f.screen);
 }
+let shopTab = 'dog';
 function renderShop() {
   const bk = loadBank(); $('shopBones').textContent = '🦴 ' + bk.bones;
+  $('tabDog').style.background = shopTab === 'dog' ? '#fde047' : '#94a3b8'; $('tabHero').style.background = shopTab === 'hero' ? '#fde047' : '#94a3b8';
+  $('shopHint').textContent = shopTab === 'dog' ? '— un chapeau, un habit et une traînée en même temps' : '— une tenue à la fois ; reclique dessus pour remettre sa tenue d\'origine';
+  $('shopDeco').className = 'grid gap-2 mt-1 ' + (shopTab === 'dog' ? 'grid-cols-3' : 'grid-cols-4');
   $('shopPow').innerHTML = POWERS.map(p => {
     const lv = bk.lv[p.id] || 0, max = lv >= 3, pr = max ? 0 : p.price[lv], ok = bk.bones >= pr;
     const pips = [0, 1, 2].map(i => `<span style="color:${i < lv ? '#fde047' : '#475569'}">●</span>`).join('');
@@ -3775,6 +3935,11 @@ function renderShop() {
       <div class="text-lg leading-none">${pips}</div>
       <div class="font-black text-sm mt-1 rounded-lg px-2" style="background:${max ? '#fde047' : ok ? '#fff' : '#94a3b8'}">${max ? 'MAX ⭐' : (lv ? 'Améliorer ' : 'Débloquer ') + '🦴 ' + pr}</div></button>`;
   }).join('');
+  if (shopTab === 'hero') { $('shopDeco').innerHTML = HERO_OUTFITS.map(d => {
+    const own = bk.own['tenue_' + d.id], on = bk.eq.hero === d.id, ok = bk.bones >= d.price;
+    return `<button data-act="buyO" data-id="${d.id}" class="btn text-slate-900 px-1 py-1 flex flex-col items-center" style="background:${on ? '#fde047' : own ? '#86efac' : '#cbd5e1'};${!own && !ok ? 'opacity:.7' : ''}">
+      <span class="text-2xl leading-none">${d.icon}</span><span class="font-black text-sm leading-tight">${d.name}</span>
+      <span class="font-black text-xs rounded-lg px-1 mt-0.5" style="background:#fff;white-space:nowrap">${on ? '✔ Portée' : own ? 'Mettre' : '🦴 ' + d.price}</span></button>`; }).join(''); return; }
   $('shopDeco').innerHTML = DECOS.map(d => {
     const own = bk.own[d.id], on = bk.eq[d.slot] === d.id, ok = bk.bones >= d.price;
     return `<button data-act="buyD" data-id="${d.id}" class="btn text-slate-900 px-2 py-1 flex items-center gap-2" style="background:${on ? '#fde047' : own ? '#86efac' : '#cbd5e1'};${!own && !ok ? 'opacity:.7' : ''}">
@@ -3800,6 +3965,15 @@ function buyDeco(id) {
   saveBank(bk); try { applyDogDeco(); } catch (e) { } renderShop();
 }
 
+function buyOutfit(id) {   // tenues de Soën (une à la fois)
+  const bk = loadBank(), d = HERO_OUTFITS.find(q => q.id === id), key = 'tenue_' + id;
+  if (!bk.own[key]) {
+    if (bk.bones < d.price) { $('shopMsg').textContent = `Il te manque ${d.price - bk.bones} 🦴 pour ça.`; tone(200, 150, .15, 'square', .04); return; }
+    bk.bones -= d.price; bk.own[key] = true; bk.eq.hero = id; SFX.key(); $('shopMsg').textContent = `${d.icon} ${d.name} : Soën a fière allure !`;
+  } else if (bk.eq.hero === id) { bk.eq.hero = ''; $('shopMsg').textContent = `Soën remet sa tenue d'origine.`; }
+  else { bk.eq.hero = id; $('shopMsg').textContent = `${d.icon} ${d.name} mise !`; tone(600, 900, .1, 'triangle', .05); }
+  saveBank(bk); applyHeroOutfit(); renderShop();
+}
 /* ---------- Déguisements dessinés sur le chien (vue de côté ou de dos) ---------- */
 /* ---------- Déguisements en 3D, accrochés au squelette du chien ----------
    Ils suivent la tête et le corps pendant la marche, avec la même lumière et le même style que le chien. */
@@ -4062,8 +4236,9 @@ function frameBody(ts) {
   }
   const sdg = $('shopDog'); if (sdg && sdg.offsetParent) {   // aperçu du chien déguisé dans la boutique
     const c4 = sdg.getContext('2d'), tr = loadBank().eq.trail; c4.clearRect(0, 0, sdg.width, sdg.height);
+    if (shopTab === 'hero' && drawHeroSpin(c4, sdg.width, sdg.height)) { } else {
     if (tr) for (let i = 0; i < (tr === 'rainbow' ? 30 : 7); i++) { const u = ((time * .9 + i / (tr === 'rainbow' ? 30 : 7)) % 1); drawTrailBit(c4, tr, sdg.width * .62 + u * sdg.width * .4, sdg.height * .66 + (tr === 'rainbow' ? 0 : Math.sin(i * 2.3 + time * 3) * 10), 26, 1 - u, i); }
-    drawDog(c4, sdg.width / 2, sdg.height - 18, sdg.width * .95, 'walk');
+    drawDog(c4, sdg.width / 2, sdg.height - 18, sdg.width * .95, 'walk'); }
   }
   for (const [id, mode] of [['dogTitle', 'still'], ['dogEnd', 'happy']]) {   // petit chien 3D dans les menus
     const el = $(id); if (!el || !el.offsetParent) continue;
