@@ -347,7 +347,8 @@ const cv = $('cv'); let ctx = cv.getContext('2d');   // « let » : on dessine p
 /* ---------- Constantes de gameplay ---------- */
 const DAILY_FLOORS = 12, RUN_SECONDS = 30 * 60, VARIANTS = 20;
 // code secret des options : il enlève la limite de 30 minutes dans la tour (jusqu'à ce qu'on la remette)
-const SECRET_CODE = '2512', NOLIMIT_KEY = 'soen.tempsIllimite';
+const NOLIMIT_KEY = 'soen.tempsIllimite';
+function secretCode() { const d = new Date(); return String(d.getDate()).padStart(2, '0') + String(d.getMonth() + 1).padStart(2, '0'); }   // le code change chaque jour : jour + mois (JJMM), par ex. 2512 le 25 décembre
 let noLimit = false; try { noLimit = localStorage.getItem(NOLIMIT_KEY) === '1'; } catch (e) { }
 let codeIn = '';
 function setNoLimit(on) { noLimit = on; try { localStorage.setItem(NOLIMIT_KEY, on ? '1' : '0'); } catch (e) { } refreshOptions(); hudCache = {}; }
@@ -387,13 +388,13 @@ function playDayRun(k) {
   const s = loadSave(); if (canResume(s)) startRun(true, 0, null, resumeInfo(s)); else startRun(true);
 }
 function codeOk() {
-  if (codeIn === SECRET_CODE) { setNoLimit(true); codeIn = ''; renderCode('⏳ Temps illimité activé ! Prends tout ton temps pour retrouver Taya.'); SFX.key(); }
+  if (codeIn === secretCode()) { setNoLimit(true); codeIn = ''; renderCode('⏳ Temps illimité activé ! Prends tout ton temps pour retrouver Taya.'); SFX.key(); }
   else { codeIn = ''; renderCode('❌ Ce n\'est pas le bon code.'); tone(200, 150, .15, 'square', .04); }
 }
 const GRAV = 1900, MOVE = 270, JUMP = 640, JUMP2 = 580, MAXFALL = 900, SPRING = 1000;
 const PW = 28, PH = 40;
 const STEP = 1 / 120;
-const SAVE_KEY = 'chronoTower.daily.v2', VERSION = 'v81';
+const SAVE_KEY = 'chronoTower.daily.v2', VERSION = 'v82';
 /* [MODE TEST] Passe à false (ou supprime les blocs marqués [MODE TEST]) quand tout est réglé. */
 const TEST_MODE = false;   // mode test retiré (jeu terminé) : passer à true pour retrouver les outils de test
 
