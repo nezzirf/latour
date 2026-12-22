@@ -152,8 +152,20 @@
         <button data-act="light" class="btnLight btn bg-sky-300 hover:bg-sky-200 text-slate-900 text-lg px-4 py-2" style="width:380px">📺 Mode télé léger</button>
         <button data-act="padCfg" class="btn bg-sky-300 hover:bg-sky-200 text-slate-900 text-lg px-4 py-2" style="width:380px">🎮 Régler ma manette</button>
         <button data-act="introShow" class="btn bg-sky-300 hover:bg-sky-200 text-slate-900 text-lg px-4 py-2" style="width:380px">📖 L'histoire et les commandes</button>
+        <button id="btnCode" data-act="codeOpen" class="btn bg-sky-300 hover:bg-sky-200 text-slate-900 text-lg px-4 py-2" style="width:380px">🔑 Code secret</button>
         <button data-act="home" class="btn bg-amber-400 hover:bg-amber-300 text-slate-900 text-xl px-6 py-2 mt-2">⬅ Retour</button>
       </div>
+    </div>
+  </div>
+
+  <!-- ============ CODE SECRET ============ -->
+  <div id="codeScr" class="screen off" style="background:rgba(10,6,40,.85)">
+    <div class="text-center bg-indigo-900/95 border-8 border-slate-900 rounded-[2rem] px-8 py-5" style="width:440px">
+      <h2 class="text-3xl font-black text-amber-300">🔑 Code secret</h2>
+      <div id="codeDots" class="mt-3 flex justify-center gap-3"></div>
+      <p id="codeMsg" class="mt-2 font-bold text-indigo-100" style="min-height:24px"></p>
+      <div id="codePad" class="mt-2 grid grid-cols-3 gap-2 mx-auto" style="width:270px"></div>
+      <button data-act="options" class="btn bg-amber-400 hover:bg-amber-300 text-slate-900 text-xl px-6 py-1 mt-3">⬅ Retour</button>
     </div>
   </div>
 
@@ -323,10 +335,29 @@ const cv = $('cv'); let ctx = cv.getContext('2d');   // « let » : on dessine p
 
 /* ---------- Constantes de gameplay ---------- */
 const DAILY_FLOORS = 12, RUN_SECONDS = 30 * 60, VARIANTS = 20;
+// code secret des options : il enlève la limite de 30 minutes dans la tour (jusqu'à ce qu'on la remette)
+const SECRET_CODE = '2512', NOLIMIT_KEY = 'soen.tempsIllimite';
+let noLimit = false; try { noLimit = localStorage.getItem(NOLIMIT_KEY) === '1'; } catch (e) { }
+let codeIn = '';
+function setNoLimit(on) { noLimit = on; try { localStorage.setItem(NOLIMIT_KEY, on ? '1' : '0'); } catch (e) { } refreshOptions(); hudCache = {}; }
+function refreshOptions() {
+  const b = document.getElementById('btnCode'); if (!b) return;
+  b.textContent = noLimit ? '⏳ Temps illimité : oui (le désactiver)' : '🔑 Code secret'; b.dataset.act = noLimit ? 'codeOff' : 'codeOpen';
+}
+function renderCode(msg) {
+  $('codeDots').innerHTML = [0, 1, 2, 3].map(i => `<span class="inline-block rounded-full border-4 border-slate-900" style="width:34px;height:34px;background:${i < codeIn.length ? '#fbbf24' : '#1e1b4b'}"></span>`).join('');
+  if (msg !== undefined) $('codeMsg').textContent = msg;
+  if (!$('codePad').firstChild) $('codePad').innerHTML = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '⌫', '0', '✔'].map(k =>
+    `<button data-act="${k === '⌫' ? 'codeDel' : k === '✔' ? 'codeOk' : 'codeKey'}" data-i="${k}" class="btn ${k === '✔' ? 'bg-lime-400 hover:bg-lime-300' : 'bg-sky-300 hover:bg-sky-200'} text-slate-900 text-2xl py-1">${k}</button>`).join('');
+}
+function codeOk() {
+  if (codeIn === SECRET_CODE) { setNoLimit(true); codeIn = ''; renderCode('⏳ Temps illimité activé ! Prends tout ton temps pour retrouver Taya.'); SFX.key(); }
+  else { codeIn = ''; renderCode('❌ Ce n\'est pas le bon code.'); tone(200, 150, .15, 'square', .04); }
+}
 const GRAV = 1900, MOVE = 270, JUMP = 640, JUMP2 = 580, MAXFALL = 900, SPRING = 1000;
 const PW = 28, PH = 40;
 const STEP = 1 / 120;
-const SAVE_KEY = 'chronoTower.daily.v2', VERSION = 'v79';
+const SAVE_KEY = 'chronoTower.daily.v2', VERSION = 'v80';
 /* [MODE TEST] Passe à false (ou supprime les blocs marqués [MODE TEST]) quand tout est réglé. */
 const TEST_MODE = false;   // mode test retiré (jeu terminé) : passer à true pour retrouver les outils de test
 
@@ -1391,11 +1422,11 @@ function saveProgress(status) {
     resume: status === 'started' ? { floor: run.floorsDone, elapsed: run.elapsed, coins: run.coins, deaths: run.deaths, floorsDone: run.floorsDone, heartsFound: run.heartsFound, heartGot: run.heartGot, heartHost: run.heartHost, floorCoins: run.floorCoins } : undefined });
 }
 // partie du jour quittée en cours de route : on peut la reprendre au début de l'étage où on en était (le même jour)
-function canResume(s) { return !!(s && s.status === 'started' && (s.time || 0) < RUN_SECONDS && (s.floors || 0) < (s.total || DAILY_FLOORS)); }
+function canResume(s) { return !!(s && s.status === 'started' && (noLimit || (s.time || 0) < RUN_SECONDS) && (s.floors || 0) < (s.total || DAILY_FLOORS)); }
 function resumeInfo(s) { const r = s.resume || {}; return { floor: r.floor !== undefined ? r.floor : (s.floors || 0), elapsed: r.elapsed !== undefined ? r.elapsed : (s.time || 0), coins: r.coins !== undefined ? r.coins : (s.coins || 0), deaths: r.deaths !== undefined ? r.deaths : (s.deaths || 0), floorsDone: r.floorsDone !== undefined ? r.floorsDone : (s.floors || 0), heartsFound: r.heartsFound || 0, heartGot: r.heartGot || {}, heartHost: r.heartHost || {}, floorCoins: r.floorCoins || {} }; }
 function refreshPlayBtn() {   // accueil : « Run du jour » ou « Reprendre »
   const s = loadSave(), di = dayInfo(), t = di.theme;
-  if (canResume(s)) { const r = resumeInfo(s); $('playTitle').textContent = '▶ Reprendre'; $('playSub').textContent = `Étage ${r.floor + 1} / ${s.total || DAILY_FLOORS} · ⏳ ${fmt(RUN_SECONDS - r.elapsed)} restantes`; }
+  if (canResume(s)) { const r = resumeInfo(s); $('playTitle').textContent = '▶ Reprendre'; $('playSub').textContent = `Étage ${r.floor + 1} / ${s.total || DAILY_FLOORS} · ${noLimit ? '⏱ ' + fmt(r.elapsed) + ' · ∞' : '⏳ ' + fmt(RUN_SECONDS - r.elapsed) + ' restantes'}`; }
   else { $('playTitle').textContent = '▶ Run du jour'; $('playSub').textContent = `${t.day} · ${t.emoji} ${t.name}`; }
 }
 let saveT = 0;
@@ -1464,7 +1495,7 @@ function step(dt) {
 
   // chrono global
   run.elapsed += dt;
-  if (run.elapsed >= RUN_SECONDS) { run.elapsed = RUN_SECONDS; endRun('timeout'); return; }
+  if (!noLimit && run.elapsed >= RUN_SECONDS) { run.elapsed = RUN_SECONDS; endRun('timeout'); return; }   // (code secret : pas de limite)
   if (isDaily && (saveT -= dt) <= 0) { saveT = 3; saveProgress('started'); }   // sauvegarde toutes les 3 secondes, pour pouvoir reprendre
 
   updatePlatforms(dt);
@@ -1962,7 +1993,7 @@ function updateHUD(full) {
 }
 function updateTimer() {
   if (!run) return;
-  const left = RUN_SECONDS - run.elapsed, t = '⏳ ' + fmt(left);
+  const left = noLimit ? 1e9 : RUN_SECONDS - run.elapsed, t = noLimit ? '⏱ ' + fmt(run.elapsed) + ' · ∞' : '⏳ ' + fmt(left);
   if (hudCache.timer !== t) {
     hudCache.timer = t; const el = $('timer'); el.textContent = t;
     const low = left < 120;
@@ -2020,7 +2051,12 @@ document.addEventListener('click', e => {
     const di = dayInfo(), t = loadTrophies(); let w = di.week; while ((t.perfect[String(w)] || []).length >= 7 && w < di.week - di.variant + VARIANTS - 1) w++;
     const arr = t.perfect[String(w)] || []; for (let d = 0; d < 7; d++) if (arr.indexOf(d) < 0) { arr.push(d); break; } t.perfect[String(w)] = arr; saveTrophies(t); showToast('🏆 Semaine ' + (w - di.week + di.variant + 1) + ' : ' + arr.length + ' / 7');
   }
-  else if (a === 'options') { state = 'title'; $('volBar').style.width = volume * 10 + '%'; showScreen('options'); }
+  else if (a === 'codeOpen') { codeIn = ''; renderCode('Tape le code à 4 chiffres.'); showScreen('codeScr'); }
+  else if (a === 'codeKey') { if (codeIn.length < 4) codeIn += b.dataset.i; renderCode(); tone(500 + codeIn.length * 60, 520, .05, 'triangle', .04); }
+  else if (a === 'codeDel') { codeIn = codeIn.slice(0, -1); renderCode(); }
+  else if (a === 'codeOk') codeOk();
+  else if (a === 'codeOff') { setNoLimit(false); tone(400, 300, .1, 'triangle', .05); }
+  else if (a === 'options') { refreshOptions(); state = 'title'; $('volBar').style.width = volume * 10 + '%'; showScreen('options'); }
   else if (a === 'volUp' || a === 'volDown') { volume = Math.max(0, Math.min(10, volume + (a === 'volUp' ? 1 : -1))); try { localStorage.setItem('soen.volume', volume); } catch (err) { } $('volBar').style.width = volume * 10 + '%'; tone(660, 880, .08, 'triangle', .06); }
   else if (a === 'introShow') { introFrom = 'options'; showScreen('intro'); }
   else if (a === 'introOk') { try { localStorage.setItem('soen.intro.v1', '1'); } catch (err) { } if (introFrom === 'options') showScreen('options'); else { const sv = loadSave(); if (sv && !canResume(sv)) showClosed(sv); else showScreen('title'); } introFrom = ''; }
