@@ -114,6 +114,7 @@
           <button data-act="shop" class="btn bg-emerald-400 hover:bg-emerald-300 text-slate-900 text-2xl px-4 py-2" style="width:214px">🛒 Boutique</button>
           <button data-act="options" class="btn bg-sky-300 hover:bg-sky-200 text-slate-900 text-2xl px-4 py-2" style="width:214px">⚙️ Options</button>
         </div>
+        <button id="btnDays" data-act="days" class="off btn bg-fuchsia-300 hover:bg-fuchsia-200 text-slate-900 text-xl px-4 py-1" style="width:440px">📅 Choisir un jour</button>
         <div class="flex gap-3"><button data-act="test" class="testOnly btn bg-lime-400 hover:bg-lime-300 text-slate-900 text-sm px-3 py-1">🧪 Mode test</button>
         <button data-act="diag" class="testOnly btn bg-lime-400 hover:bg-lime-300 text-slate-900 text-sm px-3 py-1">⚡ Diagnostic vitesse</button></div>
       </div>
@@ -155,6 +156,16 @@
         <button id="btnCode" data-act="codeOpen" class="btn bg-sky-300 hover:bg-sky-200 text-slate-900 text-lg px-4 py-2" style="width:380px">🔑 Code secret</button>
         <button data-act="home" class="btn bg-amber-400 hover:bg-amber-300 text-slate-900 text-xl px-6 py-2 mt-2">⬅ Retour</button>
       </div>
+    </div>
+  </div>
+
+  <!-- ============ CHOIX DU JOUR (avec le code secret) ============ -->
+  <div id="dayPick" class="screen off" style="background:rgba(10,6,40,.9)">
+    <div class="text-center" style="width:900px">
+      <h2 class="text-4xl font-black text-fuchsia-300">📅 Choisis un jour</h2>
+      <p class="font-bold text-indigo-100 mt-1">Une tour commencée reprend là où tu t'étais arrêté ; une tour pas encore faite commence au début.</p>
+      <div id="dayGrid" class="grid grid-cols-4 gap-2 mt-3 text-left" style="max-height:350px;overflow-y:auto;padding:6px"></div>
+      <button data-act="home" class="btn bg-sky-300 hover:bg-sky-200 text-slate-900 text-xl px-6 py-2 mt-3">⬅ Retour</button>
     </div>
   </div>
 
@@ -350,6 +361,31 @@ function renderCode(msg) {
   if (!$('codePad').firstChild) $('codePad').innerHTML = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '⌫', '0', '✔'].map(k =>
     `<button data-act="${k === '⌫' ? 'codeDel' : k === '✔' ? 'codeOk' : 'codeKey'}" data-i="${k}" class="btn ${k === '✔' ? 'bg-lime-400 hover:bg-lime-300' : 'bg-sky-300 hover:bg-sky-200'} text-slate-900 text-2xl py-1">${k}</button>`).join('');
 }
+function dayList() {   // du premier lancement (au plus 60 jours avant) jusqu'à aujourd'hui, le plus récent d'abord
+  const today = new Date(), deb = firstDay(), out = [];
+  for (let i = 0; i < 60; i++) { const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - i), k = dateKey(d); if (k < deb && i > 0) break; out.push(k); }
+  return out;
+}
+function dayStatus(k) {
+  const s = loadSave(k);
+  if (!s) return playedDays().indexOf(k) >= 0 ? { t: '↺ À recommencer', ok: true, col: '#cbd5e1' } : { t: '✨ À faire', ok: true, col: '#e9d5ff' };
+  if (s.status === 'win') return { t: '🐶 Taya retrouvée', ok: false, col: '#86efac' };
+  if (canResume(s)) { const r = resumeInfo(s); return { t: `▶ Reprendre étage ${r.floor + 1}`, ok: true, col: '#fde047' }; }
+  return { t: s.status === 'timeout' ? '⏰ Temps écoulé' : '🚪 Terminée', ok: false, col: '#94a3b8' };
+}
+function renderDays() {
+  const t = todayKey();
+  $('dayGrid').innerHTML = dayList().map(k => {
+    const d = keyDate(k), di = dayInfo(d), st = dayStatus(k), lbl = k === t ? "Aujourd'hui" : d.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' });
+    return `<button data-act="dayGo" data-i="${k}" class="btn text-slate-900 px-2 py-1" style="background:${st.col};${st.ok ? '' : 'opacity:.6'}">
+      <div class="font-black leading-tight">${lbl}</div><div class="text-sm font-bold leading-tight">${di.theme.emoji} ${di.theme.name}</div><div class="text-xs font-black leading-tight mt-0.5">${st.t}</div></button>`;
+  }).join('');
+}
+function playDayRun(k) {
+  const st = dayStatus(k); if (!st.ok) { tone(200, 150, .15, 'square', .04); return; }
+  playDay = k === todayKey() ? null : k;
+  const s = loadSave(); if (canResume(s)) startRun(true, 0, null, resumeInfo(s)); else startRun(true);
+}
 function codeOk() {
   if (codeIn === SECRET_CODE) { setNoLimit(true); codeIn = ''; renderCode('⏳ Temps illimité activé ! Prends tout ton temps pour retrouver Taya.'); SFX.key(); }
   else { codeIn = ''; renderCode('❌ Ce n\'est pas le bon code.'); tone(200, 150, .15, 'square', .04); }
@@ -357,7 +393,7 @@ function codeOk() {
 const GRAV = 1900, MOVE = 270, JUMP = 640, JUMP2 = 580, MAXFALL = 900, SPRING = 1000;
 const PW = 28, PH = 40;
 const STEP = 1 / 120;
-const SAVE_KEY = 'chronoTower.daily.v2', VERSION = 'v80';
+const SAVE_KEY = 'chronoTower.daily.v2', VERSION = 'v81';
 /* [MODE TEST] Passe à false (ou supprime les blocs marqués [MODE TEST]) quand tout est réglé. */
 const TEST_MODE = false;   // mode test retiré (jeu terminé) : passer à true pour retrouver les outils de test
 
@@ -410,6 +446,10 @@ function mulberry32(a) {
 }
 function dateKey(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
 function todayKey() { return dateKey(new Date()); }
+let playDay = null;   // jour passé choisi avec le code secret (null : aujourd'hui)
+function playKey() { return playDay || todayKey(); }
+function keyDate(k) { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); }
+function playDate() { return keyDate(playKey()); }
 /* Jour de la semaine (0 = lundi) + numéro de variante (0..19), qui change chaque semaine */
 function dayInfo(d = new Date()) {
   const dn = Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000;
@@ -435,7 +475,8 @@ function addPerfectDay(di) {   // retourne le nombre de jours parfaits de la sem
 }
 const PLAYED_KEY = 'soen.joues.v1', START_KEY = 'soen.debut.v1';
 function playedDays() { try { return JSON.parse(localStorage.getItem(PLAYED_KEY)) || []; } catch (e) { return []; } }
-function markPlayed() { const a = playedDays(), k = todayKey(); if (a.indexOf(k) < 0) { a.push(k); try { localStorage.setItem(PLAYED_KEY, JSON.stringify(a.slice(-400))); } catch (e) { } } }
+function markPlayed() { if (playDay) return;   // un jour passé rejoué ne perd pas son jour de repos
+  const a = playedDays(), k = todayKey(); if (a.indexOf(k) < 0) { a.push(k); try { localStorage.setItem(PLAYED_KEY, JSON.stringify(a.slice(-400))); } catch (e) { } } }
 function firstDay() { let d = null; try { d = localStorage.getItem(START_KEY); if (!d) { d = todayKey(); localStorage.setItem(START_KEY, d); } } catch (e) { d = todayKey(); } return d; }
 function trophyState() {   // les 20 trophées du cycle en cours
   const di = dayInfo(), start = di.week - di.variant, t = loadTrophies(), played = playedDays(), today = todayKey(), deb = firstDay();
@@ -467,8 +508,18 @@ function drawTrophyRow(cv) {
   c.clearRect(0, 0, cv.width, cv.height);
   st.forEach((t, i) => drawTrophy(c, sp * (i + .5), cv.height * .82, s, t.n / 7, t.cur, !t.past && !t.cur && !t.n));
 }
-function loadSave() { try { const s = JSON.parse(localStorage.getItem(SAVE_KEY)); return s && s.date === todayKey() ? s : null; } catch (e) { return null; } }
-function writeSave(o) { try { localStorage.setItem(SAVE_KEY, JSON.stringify(o)); } catch (e) { } }
+const DAYS_KEY = 'soen.jours.v1';   // une sauvegarde par jour (pour reprendre un jour passé avec le code secret)
+function daySaves() { try { return JSON.parse(localStorage.getItem(DAYS_KEY)) || {}; } catch (e) { return {}; } }
+function loadSave(k = playKey()) {
+  const m = daySaves(); if (m[k]) return m[k];
+  try { const s = JSON.parse(localStorage.getItem(SAVE_KEY)); return s && s.date === k ? s : null; } catch (e) { return null; }
+}
+function writeSave(o) {
+  try {
+    const m = daySaves(); m[o.date] = o; const ks = Object.keys(m).sort(); while (ks.length > 120) delete m[ks.shift()];
+    localStorage.setItem(DAYS_KEY, JSON.stringify(m)); if (o.date === todayKey()) localStorage.setItem(SAVE_KEY, JSON.stringify(o));
+  } catch (e) { }
+}
 if (/[?&]reset\b/.test(location.search)) { try { localStorage.removeItem(SAVE_KEY); } catch (e) { } }
 
 /* ---------- Audio (petits bips synthétisés) ---------- */
@@ -700,7 +751,7 @@ function pollPads(dt) {
       }
       const dx = st.right ? 1 : st.left ? -1 : 0, dy = st.down ? 1 : st.up ? -1 : 0;
       pad.repeat = Math.max(0, pad.repeat - dt);
-      if ((dx || dy) && (pad.repeat <= 0 || !(pr.left || pr.right || pr.up || pr.down))) { pad.focus = padMove(btns, pad.focus, dx, dy); pad.repeat = .22; }
+      if ((dx || dy) && (pad.repeat <= 0 || !(pr.left || pr.right || pr.up || pr.down))) { pad.focus = padMove(btns, pad.focus, dx, dy); pad.repeat = .22; try { btns[pad.focus].scrollIntoView({ block: 'nearest' }); } catch (e) { } }
       if (!dx && !dy) pad.repeat = 0;
       btns.forEach((el, i) => el.classList.toggle('padfocus', pad.used && i === pad.focus));
       if (press('ok') || (press('pause') && state === 'paused')) { const el = btns[pad.focus]; pad.focus = -1; pad.keep = { act: el.dataset.act, i: el.dataset.i }; btns.forEach(x => x.classList.remove('padfocus')); el.click(); }
@@ -1388,7 +1439,7 @@ function startRun(daily, themeIdx, test, resume) {
     floorSeq = Array.from({ length: DAILY_FLOORS }, (_, i) => i);
     SEED = THEME.id + '|variante' + VARIANT;
   } else if (daily) {
-    const di = dayInfo(); THEME = di.theme; VARIANT = di.variant;
+    const di = dayInfo(playDate()); THEME = di.theme; VARIANT = di.variant;
     floorSeq = Array.from({ length: DAILY_FLOORS }, (_, i) => i);
     SEED = THEME.id + '|variante' + VARIANT;
   } else {
@@ -1400,8 +1451,8 @@ function startRun(daily, themeIdx, test, resume) {
   run = { coins: 0, floorsDone: 0, elapsed: 0, score: 0, deaths: 0, heartsFound: 0, heartGot: {}, heartHost: {} };
   // 2 cœurs cachés dans la tour : un entre les étages 3 et 6, un entre les étages 8 et 11 (les mêmes pour tout le monde ce jour-là)
   heartFloors = daily || test ? [2 + hashStr(SEED + '#coeurA') % 3, 7 + hashStr(SEED + '#coeurB') % 3] : null;
-  $('trainTag').classList.toggle('off', daily);
-  $('trainTag').textContent = isTest ? `MODE TEST · variante ${VARIANT + 1} · N : étage suivant · B : étage précédent` : 'ENTRAÎNEMENT';
+  $('trainTag').classList.toggle('off', daily && !playDay);
+  $('trainTag').textContent = isTest ? `MODE TEST · variante ${VARIANT + 1} · N : étage suivant · B : étage précédent` : daily ? '📅 ' + playDate().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }) : 'ENTRAÎNEMENT';
   $('themeBox').textContent = THEME.emoji + ' ' + THEME.name;
   if (resume) {   // on reprend au début de l'étage où on s'était arrêté (les pièces de cet étage sont à ramasser de nouveau)
     const fc = resume.floorCoins[resume.floor];
@@ -1417,7 +1468,7 @@ function startRun(daily, themeIdx, test, resume) {
 }
 function saveProgress(status) {
   const old = loadSave();
-  writeSave({ date: todayKey(), status, hearts: heartsFor(run.elapsed, run.heartsFound), bal: old ? old.bal : undefined, score: calcScore(status === 'win'), floors: run.floorsDone, total: floorSeq.length, deaths: run.deaths,
+  writeSave({ date: playKey(), status, hearts: heartsFor(run.elapsed, run.heartsFound), bal: old ? old.bal : undefined, score: calcScore(status === 'win'), floors: run.floorsDone, total: floorSeq.length, deaths: run.deaths,
     time: Math.round(run.elapsed), coins: run.coins, theme: THEME.emoji + ' ' + THEME.name, variant: VARIANT + 1,
     resume: status === 'started' ? { floor: run.floorsDone, elapsed: run.elapsed, coins: run.coins, deaths: run.deaths, floorsDone: run.floorsDone, heartsFound: run.heartsFound, heartGot: run.heartGot, heartHost: run.heartHost, floorCoins: run.floorCoins } : undefined });
 }
@@ -1425,6 +1476,7 @@ function saveProgress(status) {
 function canResume(s) { return !!(s && s.status === 'started' && (noLimit || (s.time || 0) < RUN_SECONDS) && (s.floors || 0) < (s.total || DAILY_FLOORS)); }
 function resumeInfo(s) { const r = s.resume || {}; return { floor: r.floor !== undefined ? r.floor : (s.floors || 0), elapsed: r.elapsed !== undefined ? r.elapsed : (s.time || 0), coins: r.coins !== undefined ? r.coins : (s.coins || 0), deaths: r.deaths !== undefined ? r.deaths : (s.deaths || 0), floorsDone: r.floorsDone !== undefined ? r.floorsDone : (s.floors || 0), heartsFound: r.heartsFound || 0, heartGot: r.heartGot || {}, heartHost: r.heartHost || {}, floorCoins: r.floorCoins || {} }; }
 function refreshPlayBtn() {   // accueil : « Run du jour » ou « Reprendre »
+  playDay = null; const bd = document.getElementById('btnDays'); if (bd) bd.classList.toggle('off', !noLimit);
   const s = loadSave(), di = dayInfo(), t = di.theme;
   if (canResume(s)) { const r = resumeInfo(s); $('playTitle').textContent = '▶ Reprendre'; $('playSub').textContent = `Étage ${r.floor + 1} / ${s.total || DAILY_FLOORS} · ${noLimit ? '⏱ ' + fmt(r.elapsed) + ' · ∞' : '⏳ ' + fmt(RUN_SECONDS - r.elapsed) + ' restantes'}`; }
   else { $('playTitle').textContent = '▶ Run du jour'; $('playSub').textContent = `${t.day} · ${t.emoji} ${t.name}`; }
@@ -1943,7 +1995,7 @@ function endRun(kind) {
   run.score = calcScore(win);
   const fcs = run.floorCoins || {}, fl = Object.keys(fcs), allC = win && fl.length >= floorSeq.length && fl.every(k => fcs[k].got >= fcs[k].tot);
   const cTot = fl.reduce((a, k) => a + fcs[k].tot, 0);
-  run.perfect = allC; if (allC && isDaily) run.weekDays = addPerfectDay(dayInfo());
+  run.perfect = allC; if (allC && isDaily) run.weekDays = addPerfectDay(dayInfo(playDate()));
   if (isDaily) saveProgress(kind);
   $('hud').classList.add('off'); $('banner').classList.add('off'); $('toast').classList.add('off');
   $('endCard').className = 'text-center border-8 border-slate-900 rounded-[2rem] px-8 py-5 ' + (win ? 'bg-amber-500/95 text-slate-900' : 'bg-indigo-900/95');
@@ -2051,6 +2103,8 @@ document.addEventListener('click', e => {
     const di = dayInfo(), t = loadTrophies(); let w = di.week; while ((t.perfect[String(w)] || []).length >= 7 && w < di.week - di.variant + VARIANTS - 1) w++;
     const arr = t.perfect[String(w)] || []; for (let d = 0; d < 7; d++) if (arr.indexOf(d) < 0) { arr.push(d); break; } t.perfect[String(w)] = arr; saveTrophies(t); showToast('🏆 Semaine ' + (w - di.week + di.variant + 1) + ' : ' + arr.length + ' / 7');
   }
+  else if (a === 'days') { if (!noLimit) return; state = 'title'; renderDays(); showScreen('dayPick'); }
+  else if (a === 'dayGo') { if (noLimit) playDayRun(b.dataset.i); }
   else if (a === 'codeOpen') { codeIn = ''; renderCode('Tape le code à 4 chiffres.'); showScreen('codeScr'); }
   else if (a === 'codeKey') { if (codeIn.length < 4) codeIn += b.dataset.i; renderCode(); tone(500 + codeIn.length * 60, 520, .05, 'triangle', .04); }
   else if (a === 'codeDel') { codeIn = codeIn.slice(0, -1); renderCode(); }
@@ -2089,11 +2143,11 @@ document.addEventListener('click', e => {
     if (isDaily && run) saveProgress('started');
     $('hud').classList.add('off'); $('banner').classList.add('off'); $('toast').classList.add('off');
     run = null; L = null; state = 'title';
-    const sv = isDaily ? loadSave() : null; if (sv && !canResume(sv)) showClosed(sv); else showScreen('title');
+    const past = playDay; const sv = isDaily ? loadSave() : null; if (past) { renderDays(); showScreen('dayPick'); } else if (sv && !canResume(sv)) showClosed(sv); else showScreen('title');
   }
   else if (a === 'share') shareResult();
-  else if (a === 'closed') { const s = loadSave(); if (s && !canResume(s)) showClosed(s); }
-  else if (a === 'home') { const s = loadSave(); if (s && !canResume(s)) showClosed(s); else { state = 'title'; showScreen('title'); } }
+  else if (a === 'closed') { if (playDay) { state = 'title'; renderDays(); showScreen('dayPick'); return; } const s = loadSave(); if (s && !canResume(s)) showClosed(s); }
+  else if (a === 'home') { playDay = null; const s = loadSave(); if (s && !canResume(s)) showClosed(s); else { state = 'title'; showScreen('title'); } }
 });
 $('btnPause').addEventListener('click', togglePause);
 $('btnMute').addEventListener('click', toggleMute);
@@ -3434,7 +3488,7 @@ function balSpeed(dist) { return 15 + 27 * Math.pow(Math.min(1, dist / BAL_DTOT)
 
 function startBalade(hearts, mode) {
   ac();
-  const sd = mode === 'daily' ? todayKey() : String(Math.random()), bk = loadBank();
+  const sd = mode === 'daily' ? playKey() : String(Math.random()), bk = loadBank();
   bal = { mode, rng: mulberry32(hashStr('balade|' + sd)), rng2: mulberry32(hashStr('bonus|' + sd)), lv: Object.assign({}, bk.lv), pw: {}, shield: 0, nextPow: 160, trail: [], trailT: 0, trailK: 0, eqTrail: bk.eq.trail || '', biome: 0, t: 0, dist: 0, hearts, maxHearts: hearts, bones: 0,
     lane: 1, x: 0, y: 0, vy: 0, slide: 0, wantSlide: false, inv: 0, lean: 0, items: [], nextRow: 45, over: null, overT: 0, flash: 0, shake: 0, combo: 0, comboT: 0, pops: [] };
   if (mode === 'daily') { const s = loadSave(); if (s) { s.bal = { bones: 0, dist: 0 }; writeSave(s); } }   // une seule balade par jour
