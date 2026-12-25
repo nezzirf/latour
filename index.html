@@ -244,6 +244,8 @@
         <button data-act="resume" class="btn bg-amber-400 hover:bg-amber-300 text-slate-900 text-2xl px-6 py-2">▶ Reprendre</button>
         <button data-act="quit" class="btn bg-sky-300 hover:bg-sky-200 text-slate-900 text-2xl px-6 py-2">🏠 Menu</button>
       </div>
+      <button id="btnRestartFloor" data-act="restartFloor" class="btn bg-fuchsia-300 hover:bg-fuchsia-200 text-slate-900 text-lg px-5 py-1 mt-3">🔄 Recommencer l'étage</button>
+      <p class="mt-1 text-sm font-bold text-indigo-200">si tu es coincé : l'étage repart à neuf, le chrono continue</p>
     </div>
   </div>
 
@@ -396,7 +398,7 @@ function codeOk() {
 const GRAV = 1900, MOVE = 270, JUMP = 640, JUMP2 = 580, MAXFALL = 900, SPRING = 1000;
 const PW = 28, PH = 40;
 const STEP = 1 / 120;
-const SAVE_KEY = 'chronoTower.daily.v2', VERSION = 'v83';
+const SAVE_KEY = 'chronoTower.daily.v2', VERSION = 'v84';
 /* [MODE TEST] Passe à false (ou supprime les blocs marqués [MODE TEST]) quand tout est réglé. */
 const TEST_MODE = false;   // mode test retiré (jeu terminé) : passer à true pour retrouver les outils de test
 
@@ -1762,7 +1764,7 @@ function cardHit(i) {
 
 function platW(p) { return p.type === 'bridge' ? p.w * p.grow : p.w; }
 function solidNow(p) {
-  if (p.type === 'timed') return !!(L.race && L.race.t > 0);
+  if (p.type === 'timed') return !!(L.race && (L.race.t > 0 || L.race.done));   // une fois la course réussie, ses plateformes restent (pour revenir après une chute)
   if (p.fake) return false;
   if (p.type === 'bridge') return p.active;
   if (p.type === 'color') return L.cst[p.grp] === p.col;
@@ -2058,7 +2060,7 @@ function updateTimer() {
 }
 
 function togglePause() {
-  if (state === 'playing' || state === 'dying' || state === 'clear' || state === 'balade') { prevState = state; state = 'paused'; showScreen('pause'); }
+  if (state === 'playing' || state === 'dying' || state === 'clear' || state === 'balade') { prevState = state; state = 'paused'; showScreen('pause'); $('btnRestartFloor').classList.toggle('off', prevState === 'balade' || prevState === 'clear'); $('btnRestartFloor').nextElementSibling.classList.toggle('off', prevState === 'balade' || prevState === 'clear'); }
   else if (state === 'paused') { state = prevState; hideScreens(); }
 }
 function toggleMute() { muted = !muted; $('btnMute').textContent = $('balMute').textContent = muted ? '🔇' : '🔊'; }
@@ -2101,6 +2103,11 @@ document.addEventListener('click', e => {
   else if (a === 'testGo') startRun(false, 0, { theme: testSel.theme, variant: testSel.variant, floor: +b.dataset.i });
   else if (a === 'testReset') { try { localStorage.removeItem(SAVE_KEY); } catch (err) { } state = 'title'; showScreen('title'); }
   else if (a === 'resume' || a === 'balPause') togglePause();
+  else if (a === 'restartFloor') {   // sécurité : l'étage repart à neuf (les pièces de cet étage sont à ramasser de nouveau), le chrono continue
+    if (state !== 'paused' || prevState === 'balade' || prevState === 'clear' || !run || !L) return;
+    const fc = run.floorCoins && run.floorCoins[floor]; if (fc) run.coins = Math.max(0, run.coins - fc.got);
+    hideScreens(); parts.length = 0; loadFloor(floor); state = 'playing'; if (isDaily) saveProgress('started'); showToast('🔄 L\'étage repart à neuf !');
+  }
   else if (a === 'mute') toggleMute();
   else if (a === 'shop') openShop();
   else if (a === 'trophyTest') {   // [MODE TEST] ajoute un jour parfait à la semaine en cours (ou à la suivante si elle est pleine)
@@ -2457,7 +2464,7 @@ function drawPlat(p) {
     return;
   }
   if (p.type === 'timed') {
-    const rc = L.race, on = rc && rc.t > 0, warn = on && rc.t < 1.5 && Math.floor(time * 12) % 2;
+    const rc = L.race, on = rc && (rc.t > 0 || rc.done), warn = on && !rc.done && rc.t < 1.5 && Math.floor(time * 12) % 2;
     if (on && !warn) slab(x, y, w, h, { tex: 'gray', color: '#f59e0b', top: '#fde68a' }, p);
     else { ctx.save(); ctx.setLineDash([8, 8]); ctx.strokeStyle = '#f59e0b'; ctx.globalAlpha = .6; ctx.lineWidth = 3; rr(x, y, w, h, 8); ctx.stroke(); ctx.restore(); }
     return;
