@@ -22,7 +22,9 @@ public class MainActivity extends Activity {
     volatile int keys = 0;
     volatile int presses = 0;
     volatile int latched = 0;   // compteur d'appuis : le jeu ne rate jamais un appui très court
-    private int toasts = 0;
+    // touches réglables : le jeu lit les codes des touches appuyées (et des appuis très courts)
+    final boolean[] down = new boolean[512], tap = new boolean[512];
+    volatile int lastCode = -1, codeSeq = 0;
     boolean jsSeen = false;
 
     @Override protected void onCreate(Bundle b) {
@@ -67,7 +69,12 @@ public class MainActivity extends Activity {
     }
 
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
-        int bit = keyBit(e.getKeyCode());
+        int c = e.getKeyCode();
+        if (c > 0 && c < 512 && c != KeyEvent.KEYCODE_VOLUME_UP && c != KeyEvent.KEYCODE_VOLUME_DOWN && c != KeyEvent.KEYCODE_VOLUME_MUTE && c != KeyEvent.KEYCODE_HOME) {
+            if (e.getAction() == KeyEvent.ACTION_DOWN) { if (!down[c]) { tap[c] = true; lastCode = c; codeSeq++; } down[c] = true; }
+            else if (e.getAction() == KeyEvent.ACTION_UP) down[c] = false;
+        }
+        int bit = keyBit(c);
         if (bit < 0 && (e.getSource() & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD) bit = 6;
         if (bit < 0) return super.dispatchKeyEvent(e);
         if (e.getAction() == KeyEvent.ACTION_DOWN) set(bit, true);

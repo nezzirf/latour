@@ -277,7 +277,7 @@
       <div id="padAsk" class="off absolute inset-0 flex flex-col items-center justify-center rounded-3xl border-8 border-amber-300" style="background:rgba(15,23,42,.97)">
         <div class="text-2xl font-black text-indigo-100">Appuie sur la touche de ta manette pour :</div>
         <div id="padAskTxt" class="text-5xl font-black text-amber-300 my-4 pulse2"></div>
-        <div class="text-sm font-bold text-indigo-200">(un bouton, la croix ou le joystick)</div>
+        <div id="padAskHelp" class="text-sm font-bold text-indigo-200">(un bouton, la croix ou le joystick)</div>
         <div class="mt-4 flex gap-3">
           <button data-act="padSkip" class="btn bg-sky-300 hover:bg-sky-200 text-slate-900 text-lg px-4 py-2">⏭ Passer</button>
           <button data-act="padStop" class="btn bg-rose-300 hover:bg-rose-200 text-slate-900 text-lg px-4 py-2">✖ Arrêter</button>
@@ -398,7 +398,7 @@ function codeOk() {
 const GRAV = 1900, MOVE = 270, JUMP = 640, JUMP2 = 580, MAXFALL = 900, SPRING = 1000;
 const PW = 28, PH = 40;
 const STEP = 1 / 120;
-const SAVE_KEY = 'chronoTower.daily.v2', VERSION = 'v84';
+const SAVE_KEY = 'chronoTower.daily.v2', VERSION = 'v85';
 /* [MODE TEST] Passe à false (ou supprime les blocs marqués [MODE TEST]) quand tout est réglé. */
 const TEST_MODE = false;   // mode test retiré (jeu terminé) : passer à true pour retrouver les outils de test
 
@@ -624,17 +624,36 @@ function padLabel(e) {
   return 'Croix (axe ' + e.i + ' : ' + e.v.toFixed(2) + ')';
 }
 function padSnap() { return [...(navigator.getGamepads ? navigator.getGamepads() : [])].filter(Boolean).map(g => ({ id: g.id, idx: g.index, b: g.buttons.map(btnOn), a: [...(g.axes || [])] })); }
+const APPMAP_KEY = 'soen.touchesApp.v1';   // application : action -> code de la touche Android
+let appMap = {}; try { appMap = JSON.parse(localStorage.getItem(APPMAP_KEY)) || {}; } catch (e) { }
+const inApp = () => !!(window.SOEN_APP && window.SoenAndroid && window.SoenAndroid.lastKey);
+function appKeyName(c) {
+  let n = ''; try { n = window.SoenAndroid.keyName(c); } catch (e) { return 'Touche ' + c; }
+  const FR = { DPAD_UP: 'Croix haut', DPAD_DOWN: 'Croix bas', DPAD_LEFT: 'Croix gauche', DPAD_RIGHT: 'Croix droite', DPAD_CENTER: 'Bouton central', BACK: 'Retour', MENU: 'Menu', ENTER: 'Entrée', SPACE: 'Espace', BUTTON_START: 'Start', BUTTON_SELECT: 'Select', BUTTON_MODE: 'Bouton Xbox', MEDIA_PLAY_PAUSE: 'Lecture/Pause' };
+  return FR[n] || n.replace(/^BUTTON_THUMBL$/, 'Clic joystick gauche').replace(/^BUTTON_THUMBR$/, 'Clic joystick droit').replace(/^BUTTON_/, 'Bouton ').replace(/_/g, ' ');
+}
 function padStartCap(list) {
+  if (inApp()) { padCfg.queue = list.slice(); padCfg.cap = null; padNextCap(); return; }
   padCfg.base = padSnap();   // état des axes au départ (une gâchette peut reposer à -1)
   padCfg.queue = list.slice(); padCfg.cap = null; padNextCap();
 }
 function padNextCap() {
   padCfg.cap = padCfg.queue.shift() || null; padCfg.rest = null; padCfg.wait = .25;
+  if (inApp()) try { padCfg.seq = window.SoenAndroid.lastKey() >> 10; } catch (e) { }
   renderPadCfg();
 }
 function padStopCap() { padCfg.queue = []; padCfg.cap = null; renderPadCfg(); }
 function padCapPoll(dt) {   // attend qu'on appuie sur une touche pour l'action en cours de réglage
   if (!padCfg.cap) return;
+  if (inApp()) {   // application : on prend la prochaine touche appuyée (le bouton Retour de la télécommande annule)
+    let v = 0; try { v = window.SoenAndroid.lastKey(); } catch (e) { return; }
+    if (padCfg.wait > 0) { padCfg.wait -= dt; padCfg.seq = v >> 10; return; }
+    if ((v >> 10) === padCfg.seq) return;
+    const code = v & 1023; padCfg.seq = v >> 10;
+    if (code === 4) { padStopCap(); return; }
+    appMap[padCfg.cap] = code; try { localStorage.setItem(APPMAP_KEY, JSON.stringify(appMap)); } catch (err) { }
+    tone(660, 990, .08, 'triangle', .06); padNextCap(); return;
+  }
   const snap = padSnap();
   if (padCfg.wait > 0) {   // on attend que tout soit relâché (boutons, croix, joystick) avant de prendre l'état « au repos »
     const neutral = g => { const b0 = (padCfg.base || []).find(q => q.idx === g.idx); return !g.b.some(Boolean) && g.a.every((v, i) => Math.abs(v) < .3 || Math.abs(v) > 1.05 || (b0 && Math.abs(v - b0.a[i]) < .05)); };
@@ -660,6 +679,19 @@ function padCapPoll(dt) {   // attend qu'on appuie sur une touche pour l'action 
   }
 }
 function renderPadCfg() {
+  if (inApp()) {
+    const perso = Object.keys(appMap).length;
+    $('padList').innerHTML = `📺 Manette et télécommande du Fire TV — ${perso ? '<span class="text-emerald-300">réglage perso</span>' : '<span class="text-amber-300">réglage automatique</span>'} · le joystick déplace toujours Soën`;
+    $('padRows').innerHTML = PAD_ACTS.map(a => `<div id="padRow_${a.k}" class="flex items-center gap-2 bg-slate-900/70 border-2 border-slate-700 rounded-xl px-2 py-1">
+    <span class="text-xl">${a.icon}</span><span class="font-black flex-1 text-left">${a.name}</span>
+    <span class="font-bold text-sm text-indigo-200" style="white-space:nowrap">${appMap[a.k] !== undefined ? appKeyName(appMap[a.k]) : 'automatique'}</span>
+    <button data-act="padSet" data-k="${a.k}" class="btn bg-sky-300 hover:bg-sky-200 text-slate-900 text-sm px-2">Changer</button></div>`).join('');
+    const ask = $('padAsk');
+    if (padCfg.cap) { const a = PAD_ACTS.find(q => q.k === padCfg.cap); ask.classList.remove('off'); $('padAskTxt').textContent = `${a.icon} ${a.name}`; $('padAskHelp').textContent = '(le bouton Retour de la télécommande annule)'; }
+    else ask.classList.add('off');
+    return;
+  }
+  $('padAskHelp').textContent = '(un bouton, la croix ou le joystick)';
   const gps = [...(navigator.getGamepads ? navigator.getGamepads() : [])].filter(Boolean);
   const g = gps[0], m = g ? padMaps[g.id] : null;
   $('padList').innerHTML = gps.length ? gps.map(q => `🎮 <b>${q.id.replace(/\(.*?\)/g, '').slice(0, 48)}</b> — ${padMaps[q.id] ? '<span class="text-emerald-300">réglage perso</span>' : '<span class="text-amber-300">réglage automatique</span>'}`).join('<br>')
@@ -685,15 +717,22 @@ window.soenAppPause = () => { if (isDaily && run && (state === 'playing' || stat
 function readPads() {
   const st = { left: false, right: false, up: false, down: false, jump: false, ok: false, back: false, pause: false };
   if (window.SOEN_APP) {   // A / centre = sauter + valider · B / retour = sauter + revenir · X, Y, haut = sauter
-    const k = Object.assign({}, appKeys), A = window.SoenAndroid;
+    const k = Object.assign({}, appKeys), A = window.SoenAndroid; let m = 0;
     if (A && A.state) {   // l'application garde l'état des touches : on le lit à chaque image
-      let m = 0, n = 0; try { if (A.state2) { const v = A.state2(); m = v & 0xFFF; n = v >>> 12; } else { m = A.state(); n = A.presses(); } } catch (e) { }
+      let n = 0; try { if (A.state2) { const v = A.state2(); m = v & 0xFFF; n = v >>> 12; } else { m = A.state(); n = A.presses(); } } catch (e) { }
       if (n !== appPresses) { appPresses = n; pad.connected = true; pad.used = true; lastAppKeyT = performance.now(); lastAppKey = 'appui ' + n; if (!appSeen) { appSeen = true; try { A.seen(); } catch (e) { } } }
       if (m & 257) k.left = true; if (m & 514) k.right = true; if (m & 1028) k.up = true; if (m & 2056) k.down = true;
       if (m & 16) k.a = true; if (m & 32) k.b = true; if (m & 64) k.x = true; if (m & 128) k.pause = true;
       if (m) pad.connected = true;
     } st.left = !!k.left; st.right = !!k.right; st.up = !!k.up; st.down = !!k.down; st.pause = !!k.pause;
     st.ok = !!k.a; st.back = !!k.b; st.jump = !!(k.a || k.b || k.x || k.up);
+    if (A && A.codes && Object.keys(appMap).length) {   // touches réglées dans les options (le joystick déplace toujours)
+      let set = new Set(); try { set = new Set(A.codes().split(',').filter(Boolean).map(Number)); } catch (e) { }
+      const stick = { left: m & 256, right: m & 512, up: m & 1024, down: m & 2048 };
+      for (const a of PAD_ACTS) if (appMap[a.k] !== undefined) st[a.k] = set.has(appMap[a.k]) || !!stick[a.k];
+      if (appMap.jump !== undefined) st.jump = set.has(appMap.jump) || st.up;
+      st.ok = st.ok || set.has(23) || set.has(66); st.back = st.back || set.has(4);   // la télécommande valide et revient toujours en arrière
+    }
   }
   const gps = navigator.getGamepads ? navigator.getGamepads() : [];
   for (const g of gps) {
@@ -2130,6 +2169,7 @@ document.addEventListener('click', e => {
   else if (a === 'padSet') padStartCap([b.dataset.k]);
   else if (a === 'padSkip') padNextCap();
   else if (a === 'padStop') padStopCap();
+  else if (a === 'padReset' && inApp()) { appMap = {}; try { localStorage.removeItem(APPMAP_KEY); } catch (err) { } renderPadCfg(); }
   else if (a === 'padReset') { const g = [...(navigator.getGamepads ? navigator.getGamepads() : [])].filter(Boolean); g.forEach(q => delete padMaps[q.id]); try { localStorage.setItem(PAD_KEY, JSON.stringify(padMaps)); } catch (err) { } renderPadCfg(); }
   else if (a === 'shopBack') closeShop();
   else if (a === 'buyP') buyPower(b.dataset.id);
@@ -2175,7 +2215,6 @@ function renderTest() {
 
 function initTitle() {
   for (const el of document.querySelectorAll('.testOnly')) el.classList.toggle('off', !TEST_MODE);
-  if (window.SOEN_APP) for (const el of document.querySelectorAll('[data-act=padCfg]')) el.style.display = 'none';   // l'application gère déjà la manette
   const di = dayInfo(), t = di.theme;
   dayHue = t.hue;
   refreshPlayBtn();
