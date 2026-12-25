@@ -398,7 +398,7 @@ function codeOk() {
 const GRAV = 1900, MOVE = 270, JUMP = 640, JUMP2 = 580, MAXFALL = 900, SPRING = 1000;
 const PW = 28, PH = 40;
 const STEP = 1 / 120;
-const SAVE_KEY = 'chronoTower.daily.v2', VERSION = 'v85';
+const SAVE_KEY = 'chronoTower.daily.v2', VERSION = 'v86';
 /* [MODE TEST] Passe à false (ou supprime les blocs marqués [MODE TEST]) quand tout est réglé. */
 const TEST_MODE = false;   // mode test retiré (jeu terminé) : passer à true pour retrouver les outils de test
 
@@ -967,7 +967,7 @@ function genFloor(fi) {
   let targets = null, race = null, stars = null;
   // zone "mémoire" : une lanterne 👁 révèle quelques secondes ce qui est caché juste après
   const newMem = (lp, dur) => { lp.busy = true; const g = { id: mem.length, rev: 0, cd: 0, dur, lx: lp.x + lp.w - 26, x1: 0 }; mem.push(g); lamps.push({ x: g.lx, y: lp.y - 36, g: g.id }); return g; };
-  const forceCp = (p, fx) => { if (p.x - lastCpX > 700) { cps.push({ x: p.x + (fx || p.w / 2 - 24), y: p.y, on: false }); p.cp = true; lastCpX = p.x; } };
+  const forceCp = (p, fx) => { if (p.x - lastCpX > 450) { cps.push({ x: p.x + (fx || p.w / 2 - 24), y: p.y, on: false }); p.cp = true; lastCpX = p.x; } };
   const keyCand = []; let goldUsed = false, zipUsed = false, spireInfo = null; const zips = [];
 
   // pose une plateforme après la plateforme courante (saut garanti faisable)
@@ -1356,18 +1356,19 @@ function genFloor(fi) {
   const wOf = n => T.w[n] * (n === 'plain' ? 3 - 2.6 * D : n === 'narrow' ? .15 + 1.1 * D : .35 + .95 * D);
   const names = Object.keys(T.w), total = names.reduce((s, n) => s + wOf(n), 0);
   const swAt = puz.sw ? target * R(.35, .6) : Infinity;
-  let swDone = false, guard = 0;
+  let swDone = false, guard = 0, hard = false;
   while (cur.x + cur.w < target && guard++ < 400) {
-    if (!swDone && cur.x > swAt) { SEG[puz.sw](); swDone = true; }
+    if (!swDone && cur.x > swAt) { SEG[puz.sw](); swDone = true; hard = true; }
     else {
       let r = rng() * total, name = names[0];
       for (const n of names) { r -= wOf(n); if (r <= 0) { name = n; break; } }
       if (T.alt && cur.y < ymin + 120 && (name === 'spring' || name === 'climb')) name = 'plain';
       SEG[name]();
+      if (name !== 'plain') hard = true;   // un obstacle vient d'être passé
     }
-    // drapeau (point de contrôle) de temps en temps, sur une plateforme sûre
-    if (cur.type === 'normal' && !cur.spiky && !cur.tiny && !cur.busy && !cur.cp && cur.w >= 120 && cur.x - lastCpX > 1400 + 1400 * D) {
-      cps.push({ x: cur.x + cur.w / 2, y: cur.y, on: false }); cur.cp = true; lastCpX = cur.x;
+    // drapeau (point de contrôle) sur une plateforme sûre : juste après un obstacle, et au moins tous les 1000 à 1600 px
+    if (cur.type === 'normal' && !cur.spiky && !cur.tiny && !cur.busy && !cur.cp && cur.w >= 120 && cur.x - lastCpX > (hard ? 450 : 1000 + 600 * D)) {
+      cps.push({ x: cur.x + cur.w / 2, y: cur.y, on: false }); cur.cp = true; lastCpX = cur.x; hard = false;
     }
   }
   if (puz.sw && !swDone) SEG[puz.sw]();
@@ -1453,6 +1454,30 @@ function genFloor(fi) {
   let hint = hints.join(' et ') + ' !'; hint = hint[0].toUpperCase() + hint.slice(1);
   if (heart && !heart.got) hint += ' ❤️ Un cœur est caché en hauteur à cet étage, gardé par un œil : 1, 2, 3… soleil !';
   const sw = puz.sw ? { kind: puz.sw, x: swPlat.x + swPlat.w / 2, y: swPlat.y, on: false, bridge: puz.sw === 'race' ? null : bridge } : null;
+  {   // drapeaux en plus : là où deux drapeaux sont trop loin l'un de l'autre, on en pose un sur une plateforme sûre entre les deux
+    const zones = [];   // endroits où un drapeau gênerait (on y repartirait dans un état impossible)
+    if (race) zones.push([race.base.x, race.goal.x + race.goal.w]);
+    if (targets) { const xs = targets.list.map(t => t.bx); zones.push([Math.min(...xs) - 200, Math.max(...xs) + 200]); }
+    if (plate) zones.push([Math.min(...crates.map(c => c.x0)) - 50, plate.bridge.x + plate.bridge.w]);
+    for (let g = 0; g < grpN; g++) { const xs = plats.filter(q => q.type === 'color' && q.grp === g).map(q => q.x).concat(orbs.filter(o => o.grp === g).map(o => o.x), cbtns.filter(o => o.grp === g).map(o => o.x), tblocks.filter(o => o.grp === g).map(o => o.x)); if (xs.length) zones.push([Math.min(...xs) - 250, Math.max(...xs) + 250]); }
+    if (heart) zones.push([heart.bx - 250, heart.bx + heart.bw + 250]);
+    const safe = q => q.type === 'normal' && !q.tiny &&   // (plateforme « à piège » acceptée si aucun piège n'est vraiment dessus)
+      !q.busy && !q.cp && !q.keyplat && !q.tower && !q.start && !q.end && q.w >= 100 && !q.dogplat
+      && !zones.some(([a, b]) => q.x + q.w > a && q.x < b)
+      && !traps.some(t => Math.abs(t.y - q.y) < 10 && t.x < q.x + q.w && t.x + t.w > q.x) && !spikes.some(t => t.x < q.x + q.w && t.x + t.w > q.x && Math.abs(t.y + t.h - q.y) < 14)
+      && !lasers.some(l => l.x > q.x - 60 && l.x < q.x + q.w + 60) && !saws.some(w => w.x1 > q.x - 40 && w.x0 < q.x + q.w + 40 && Math.abs(w.y - q.y) < 40) && !fires.some(f => Math.abs(f.x - (q.x + q.w / 2)) < q.w / 2 + 60);
+    const GAP = 1500 + 300 * D;
+    for (let tries = 0; tries < 40; tries++) {
+      const xs = cps.map(c => c.x).concat([door.x]).sort((a, b) => a - b); let added = false;
+      for (let i = 1; i < xs.length && !added; i++) {
+        if (xs[i] - xs[i - 1] <= GAP) continue;
+        const mid = (xs[i] + xs[i - 1]) / 2, cand = plats.filter(q => safe(q) && q.x > xs[i - 1] + 350 && q.x + q.w < xs[i] - 250).sort((u, v) => Math.abs(u.x - mid) - Math.abs(v.x - mid))[0];
+        if (cand) { cps.push({ x: cand.x + cand.w / 2, y: cand.y, on: false }); cand.cp = true; added = true; }
+      }
+      if (!added) break;
+    }
+    cps.sort((u, v) => u.x - v.x);
+  }
   const cst = {}; for (let g = 0; g < grpN; g++) cst[g] = grpInit[g] || 'b';
   return { f, fi, last, plats, spikes, traps, coins, orbs, cps, door, key, sw, simon, pairs, whack, mem, lamps, signs, fires, lasers, saws, levers, plate, crates, cbtns, riddles, grpInit, cpuz, tblocks, winds, chasers, targets, race, stars, cst, heart, heartOk, zips, needKey: puz.key, dog, W: Wend,
     top: Math.min(0, minY - 260, dog ? dog.plat.y - 230 : 0, door.stairs ? door.y - 160 : 0), respawn: cps[0], hint, th: theme(f) };   // (top : la porte en haut de l'escalier reste visible)
